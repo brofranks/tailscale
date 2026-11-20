@@ -36,7 +36,7 @@ func TestNegativeCacheFlushHook(t *testing.T) {
 					bus := eventbustest.NewBus(t)
 					dialer := tsdial.NewDialer(netmon.NewStatic())
 					dialer.SetBus(bus)
-					m := NewManager(t.Logf, &fakeOSConfigurator{}, health.NewTracker(bus), dialer, nil, nil, goos, bus)
+					m := NewManager(t.Logf, &fakeOSConfigurator{}, health.NewTracker(bus), dialer, nil, nil, goos, bus, serviceAddr46)
 					defer m.Down()
 					flushed := 0
 					m.SetCacheFlushHook(func() { flushed++ })
