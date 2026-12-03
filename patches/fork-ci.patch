@@ -11,6 +11,7 @@ every source push whatever files the patches change.
 The Windows job uses ci-windows-github-1 only for its private network
 to cigocached, which the go-cache action already skips when
 CIGOCACHED_AZURE_URL is unset, so run it on windows-2022 elsewhere.
+Mount gomodfs only on the upstream runner that can reach its store.
 The Slack notification needs Tailscale's webhook, so it runs only in
 tailscale/tailscale.
 
@@ -18,9 +19,9 @@ Change-Id: Ic61b040e62283683acc668cea5f6044af273ea81
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
  .github/workflows/natlab-basic.yml | 1 +
- .github/workflows/test.yml         | 5 +++--
+ .github/workflows/test.yml         | 6 ++++--
  .github/workflows/vet.yml          | 4 +---
- 3 files changed, 5 insertions(+), 5 deletions(-)
+ 3 files changed, 6 insertions(+), 5 deletions(-)
 
 diff --git a/.github/workflows/natlab-basic.yml b/.github/workflows/natlab-basic.yml
 index e53906b717ea742ea3095b9e8e126a8cc386d1bc..9ed84f11b65c47d002856bd2962cc28f84b7d2d3 100644
@@ -35,7 +36,7 @@ index e53906b717ea742ea3095b9e8e126a8cc386d1bc..9ed84f11b65c47d002856bd2962cc28f
      # all PRs on all branches
    merge_group:
 diff --git a/.github/workflows/test.yml b/.github/workflows/test.yml
-index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..2af8e5c6cb292b3ab4870cbe081e6b2cdd67ae38 100644
+index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..ef0c59d1d847f08d31e99522b81de98d9f6edd8f 100644
 --- a/.github/workflows/test.yml
 +++ b/.github/workflows/test.yml
 @@ -14,6 +14,7 @@ on:
@@ -55,7 +56,15 @@ index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..2af8e5c6cb292b3ab4870cbe081e6b2c
      timeout-minutes: 60
      name: Windows (${{ matrix.name || matrix.shard}})
      strategy:
-@@ -864,7 +865,7 @@ jobs:
+@@ -237,6 +238,7 @@ jobs:
+ 
+     # This must run before anything uses ./tool/go, as it also provides the Go toolchain.
+     - name: Mount gomodfs
++      if: github.repository == 'tailscale/tailscale'
+       id: gomodfs
+       uses: ./src/.github/actions/gomodfs-mount
+       with:
+@@ -864,7 +866,7 @@ jobs:
        # all jobs succeeded. A skipped job results in the list staying expanded.
        # By having the job always run, but skipping its only step as needed, we
        # let the CI output collapse nicely in PRs.
