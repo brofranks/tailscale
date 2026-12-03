@@ -16,39 +16,39 @@ record.
 Change-Id: If7c2fe7e3a8ffcde944030440f12979b3114127c
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
- cmd/tailscaled/tailscaled.go          |  3 +
- cmd/tsconnect/wasm/wasm_js.go         |  3 +
- feature/conn25/conn25_test.go         |  2 +-
- net/dns/config.go                     | 34 +++++------
- net/dns/direct.go                     | 30 +--------
- net/dns/direct_test.go                | 16 +++++
- net/dns/dns_view.go                   |  6 +-
- net/dns/manager.go                    | 41 ++++++++++---
- net/dns/manager_apple_test.go         |  4 +-
- net/dns/manager_darwin.go             | 10 +--
- net/dns/manager_darwin_test.go        | 11 ++++
- net/dns/manager_tcp_test.go           |  4 +-
- net/dns/manager_test.go               | 87 +++++++++++++++++++++++++--
- net/dns/openresolv.go                 | 23 +------
- net/dns/openresolv_test.go            |  6 +-
- net/dns/osconfig.go                   |  3 +-
- net/dns/resolver/tsdns.go             | 27 ++++++---
- net/dns/resolver/tsdns_test.go        |  2 +
- net/tsaddr/tsaddr.go                  |  5 ++
- tsnet/tsnet.go                        |  3 +
- tstest/integration/daemon_dns_test.go | 55 +++++++++++++++++
- .../tailscaled_deps_test_darwin.go    |  1 +
- .../tailscaled_deps_test_freebsd.go   |  1 +
- .../tailscaled_deps_test_linux.go     |  1 +
- .../tailscaled_deps_test_openbsd.go   |  1 +
- .../tailscaled_deps_test_windows.go   |  1 +
- wgengine/userspace.go                 |  6 +-
- wgengine/userspace_test.go            | 13 ++--
- 28 files changed, 280 insertions(+), 119 deletions(-)
- create mode 100644 tstest/integration/daemon_dns_test.go
+ cmd/tailscaled/tailscaled.go                       |  3 +
+ cmd/tsconnect/wasm/wasm_js.go                      |  3 +
+ feature/conn25/conn25_test.go                      |  2 +-
+ net/dns/config.go                                  | 34 ++++-----
+ net/dns/direct.go                                  | 30 +-------
+ net/dns/direct_test.go                             | 16 ++++
+ net/dns/dns_view.go                                |  6 +-
+ net/dns/manager.go                                 | 41 ++++++++--
+ net/dns/manager_apple_test.go                      |  4 +-
+ net/dns/manager_darwin.go                          | 10 +--
+ net/dns/manager_darwin_test.go                     | 11 +++
+ net/dns/manager_tcp_test.go                        |  4 +-
+ net/dns/manager_test.go                            | 87 ++++++++++++++++++++--
+ net/dns/negative_cache_test.go                     |  2 +-
+ net/dns/openresolv.go                              | 23 +-----
+ net/dns/openresolv_test.go                         |  6 +-
+ net/dns/osconfig.go                                |  3 +-
+ net/dns/resolver/tsdns.go                          | 27 +++++--
+ net/dns/resolver/tsdns_test.go                     |  2 +
+ net/tsaddr/tsaddr.go                               |  5 ++
+ tsnet/tsnet.go                                     |  3 +
+ tstest/integration/daemon_dns_test.go              | 55 ++++++++++++++
+ tstest/integration/tailscaled_deps_test_darwin.go  |  1 +
+ tstest/integration/tailscaled_deps_test_freebsd.go |  1 +
+ tstest/integration/tailscaled_deps_test_linux.go   |  1 +
+ tstest/integration/tailscaled_deps_test_openbsd.go |  1 +
+ tstest/integration/tailscaled_deps_test_windows.go |  1 +
+ wgengine/userspace.go                              |  6 +-
+ wgengine/userspace_test.go                         | 13 ++--
+ 29 files changed, 281 insertions(+), 120 deletions(-)
 
 diff --git a/cmd/tailscaled/tailscaled.go b/cmd/tailscaled/tailscaled.go
-index 1b0ee602a6c37b0afbda5c9b7177b30676527886..0cde115445909b99f91fc0ade3e0f7d92893dfa1 100644
+index 2df7ed8894944e6b84487182f63bf242e73cd9bc..d337295510860f49d90a9558873c1bda093ba4be 100644
 --- a/cmd/tailscaled/tailscaled.go
 +++ b/cmd/tailscaled/tailscaled.go
 @@ -49,6 +49,7 @@
@@ -59,7 +59,7 @@ index 1b0ee602a6c37b0afbda5c9b7177b30676527886..0cde115445909b99f91fc0ade3e0f7d9
  	"tailscale.com/net/tsdial"
  	"tailscale.com/net/tstun"
  	"tailscale.com/paths"
-@@ -869,6 +870,8 @@ func tryEngine(logf logger.Logf, sys *tsd.System, name string) (onlyNetstack boo
+@@ -870,6 +871,8 @@ func tryEngine(logf logger.Logf, sys *tsd.System, name string) (onlyNetstack boo
  		SetSubsystem:  sys.Set,
  		ControlKnobs:  sys.ControlKnobs(),
  		EventBus:      sys.Bus.Get(),
@@ -69,10 +69,10 @@ index 1b0ee602a6c37b0afbda5c9b7177b30676527886..0cde115445909b99f91fc0ade3e0f7d9
  	if f, ok := hookSetWgEnginConfigDrive.GetOk(); ok {
  		f(&conf, logf)
 diff --git a/cmd/tsconnect/wasm/wasm_js.go b/cmd/tsconnect/wasm/wasm_js.go
-index 480b2c6b54f42de9b54cd7ee54a23dd3bb99a6b0..ec49be09f30b8c5c5420463ac5c9e6ef94019240 100644
+index 382baea2114f3f68ce6d982f502c8ce108d39405..2440b7e4a10d207b3480fab058ce2007c39d1477 100644
 --- a/cmd/tsconnect/wasm/wasm_js.go
 +++ b/cmd/tsconnect/wasm/wasm_js.go
-@@ -34,6 +34,7 @@
+@@ -35,6 +35,7 @@
  	"tailscale.com/logpolicy"
  	"tailscale.com/logtail"
  	"tailscale.com/net/netns"
@@ -80,7 +80,7 @@ index 480b2c6b54f42de9b54cd7ee54a23dd3bb99a6b0..ec49be09f30b8c5c5420463ac5c9e6ef
  	"tailscale.com/net/tsdial"
  	"tailscale.com/safesocket"
  	"tailscale.com/tailcfg"
-@@ -113,6 +114,8 @@ func newIPN(jsConfig js.Value) map[string]any {
+@@ -114,6 +115,8 @@ func newIPN(jsConfig js.Value) map[string]any {
  		ExtraRootCAs:  sys.ExtraRootCAs,
  		Metrics:       sys.UserMetricsRegistry(),
  		EventBus:      sys.Bus.Get(),
@@ -90,10 +90,10 @@ index 480b2c6b54f42de9b54cd7ee54a23dd3bb99a6b0..ec49be09f30b8c5c5420463ac5c9e6ef
  	if err != nil {
  		log.Fatal(err)
 diff --git a/feature/conn25/conn25_test.go b/feature/conn25/conn25_test.go
-index 5748ef17de7aca11f268bb4e9eb209677faf1a24..c5ef5c6a1f7c1d2207e7458a4cd7d5a988029715 100644
+index f5cb5baa9015ddc0a2ec72eb5b298b2e25d45893..afb3d54002dc63c7f259778256fb156ad1d3935d 100644
 --- a/feature/conn25/conn25_test.go
 +++ b/feature/conn25/conn25_test.go
-@@ -1585,7 +1585,7 @@ func newTestSafeBackend(t *testing.T) *testSafeBackend {
+@@ -1882,7 +1882,7 @@ func newTestSafeBackend(t *testing.T) *testSafeBackend {
  	dialer := tsdial.NewDialer(netmon.NewStatic())
  	sys.Dialer.Set(dialer)
  	ht := sys.HealthTracker.Get()
@@ -293,10 +293,10 @@ index 4d54c2613c92a38bfa4a395e14db680550f19098..399687ddb246aa4443bade0a6b99f49a
  
  // MagicDNSHostsUnrouted is whether MagicDNS host records are
 diff --git a/net/dns/manager.go b/net/dns/manager.go
-index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca438252919350 100644
+index e148369f304e48547278825044e8cc2609d1cca1..277b353524735fcc5af4dcb0b2ebdfd3f6e0ae06 100644
 --- a/net/dns/manager.go
 +++ b/net/dns/manager.go
-@@ -29,6 +29,7 @@
+@@ -30,6 +30,7 @@
  	"tailscale.com/syncs"
  	"tailscale.com/types/dnstype"
  	"tailscale.com/types/logger"
@@ -304,7 +304,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  	"tailscale.com/util/clientmetric"
  	"tailscale.com/util/dnsname"
  	"tailscale.com/util/eventbus"
-@@ -81,6 +82,7 @@ type Manager struct {
+@@ -84,6 +85,7 @@ type Manager struct {
  	ctxCancel context.CancelFunc // closes ctx
  
  	resolver *resolver.Resolver
@@ -312,7 +312,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  	os       OSConfigurator
  	knobs    *controlknobs.Knobs // or nil
  	goos     string              // if empty, gets set to runtime.GOOS
-@@ -93,8 +95,8 @@ type Manager struct {
+@@ -97,8 +99,8 @@ type Manager struct {
  
  // NewManager created a new manager from the given config.
  //
@@ -323,7 +323,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  	if !buildfeatures.HasDNS {
  		return nil
  	}
-@@ -109,9 +111,11 @@ func NewManager(logf logger.Logf, oscfg OSConfigurator, health *health.Tracker,
+@@ -113,9 +115,11 @@ func NewManager(logf logger.Logf, oscfg OSConfigurator, health *health.Tracker,
  		goos = runtime.GOOS
  	}
  
@@ -336,7 +336,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  		os:       oscfg,
  		health:   health,
  		knobs:    knobs,
-@@ -192,7 +196,22 @@ func (m *Manager) GetBaseConfig() (OSConfig, error) {
+@@ -196,7 +200,22 @@ func (m *Manager) GetBaseConfig() (OSConfig, error) {
  	if !buildfeatures.HasDNS {
  		panic("unreachable")
  	}
@@ -360,7 +360,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  }
  
  // setLocked sets the DNS configuration.
-@@ -393,7 +412,10 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
+@@ -397,7 +416,10 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
  		// through quad-100.
  		rcfg.Routes = routes
  		rcfg.Routes["."] = cfg.DefaultResolvers
@@ -372,7 +372,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  		return rcfg, ocfg, nil
  	}
  
-@@ -432,7 +454,10 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
+@@ -436,7 +458,10 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
  	// or routes + MagicDNS, or just MagicDNS, or on an OS that cannot
  	// split-DNS. Install a split config pointing at quad-100.
  	rcfg.Routes = routes
@@ -384,7 +384,7 @@ index 8defe8f47bf9141461537ff71c89cf61e0f074cb..284861820f078b12c0995f6ddaca4382
  
  	// Apple tunnels can contribute global search domains only through
  	// matchDomains with matchDomainsNoSearch=false; NEDNSSettings.searchDomains
-@@ -460,7 +485,7 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
+@@ -464,7 +489,7 @@ func (m *Manager) compileConfig(cfg Config) (rcfg resolver.Config, ocfg OSConfig
  	// [OSConfigurator.GetBaseConfig] can temporarily fail immediately after an
  	// interface change. These failures should be retried if/when the OS indicates
  	// that the DNS configuration has changed via [RecompileDNSConfig].
@@ -501,10 +501,10 @@ index 67d6d15cd42ed0cf9248bf13aba080555b843a56..0ba2a1a000de1974c116c33c3a98bb55
  	m.Set(Config{
  		Hosts:         hosts("andrew.ts.com.", "1.2.3.4"),
 diff --git a/net/dns/manager_test.go b/net/dns/manager_test.go
-index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed46c85775 100644
+index 5caab9c58ebf5eb96c44aa5e0c8854bb06b4edf3..6e194220722c3cf73750444fca81eecbb2120518 100644
 --- a/net/dns/manager_test.go
 +++ b/net/dns/manager_test.go
-@@ -1269,7 +1269,7 @@ func TestManager(t *testing.T) {
+@@ -1280,7 +1280,7 @@ func TestManager(t *testing.T) {
  			bus := eventbustest.NewBus(t)
  			dialer := tsdial.NewDialer(netmon.NewStatic())
  			dialer.SetBus(bus)
@@ -513,7 +513,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  			m.resolver.TestOnlySetHook(f.SetResolver)
  
  			if err := m.Set(test.in); err != nil {
-@@ -1378,7 +1378,7 @@ func TestConfigRecompilation(t *testing.T) {
+@@ -1389,7 +1389,7 @@ func TestConfigRecompilation(t *testing.T) {
  	bus := eventbustest.NewBus(t)
  	dialer := tsdial.NewDialer(netmon.NewStatic())
  	dialer.SetBus(bus)
@@ -522,7 +522,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  
  	var managerConfig *resolver.Config
  	m.resolver.TestOnlySetHook(func(cfg resolver.Config) {
-@@ -1422,7 +1422,7 @@ func newEmptyBaseConfigManager(t *testing.T) (*Manager, *fakeOSConfigurator, *he
+@@ -1433,7 +1433,7 @@ func newEmptyBaseConfigManager(t *testing.T) (*Manager, *fakeOSConfigurator, *he
  	ht.SetAnyInterfaceUp(true) // else NetworkStatusWarnable suppresses the warning
  	dialer := tsdial.NewDialer(netmon.NewStatic())
  	dialer.SetBus(bus)
@@ -531,7 +531,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  	m.resolver.TestOnlySetHook(f.SetResolver)
  	t.Cleanup(func() { m.Down() }) // stop the retry goroutine before the test ends
  	return m, f, ht
-@@ -1498,7 +1498,7 @@ func TestEmptyBaseConfigPlatforms(t *testing.T) {
+@@ -1552,7 +1552,7 @@ func TestEmptyBaseConfigPlatforms(t *testing.T) {
  			bus := eventbustest.NewBus(t)
  			dialer := tsdial.NewDialer(netmon.NewStatic())
  			dialer.SetBus(bus)
@@ -540,7 +540,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  			m.resolver.TestOnlySetHook(f.SetResolver)
  			t.Cleanup(func() { m.Down() })
  
-@@ -1690,7 +1690,7 @@ func TestTrampleRetrample(t *testing.T) {
+@@ -1744,7 +1744,7 @@ func TestTrampleRetrample(t *testing.T) {
  		bus := eventbustest.NewBus(t)
  		dialer := tsdial.NewDialer(netmon.NewStatic())
  		dialer.SetBus(bus)
@@ -549,7 +549,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  
  		// Initial set should error out and store the config
  		if err := m.Set(config); err != nil {
-@@ -1776,7 +1776,7 @@ func TestSystemDNSDoHUpgrade(t *testing.T) {
+@@ -1830,7 +1830,7 @@ func TestSystemDNSDoHUpgrade(t *testing.T) {
  	bus := eventbustest.NewBus(t)
  	dialer := tsdial.NewDialer(netmon.NewStatic())
  	dialer.SetBus(bus)
@@ -558,7 +558,7 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
  	t.Cleanup(func() { m.Down() })
  
  	// Set up hook to capture the resolver config
-@@ -1902,3 +1902,78 @@ func buildTestDNSResponse(t *testing.T, domain string, ip netip.Addr) []byte {
+@@ -1956,3 +1956,78 @@ func buildTestDNSResponse(t *testing.T, domain string, ip netip.Addr) []byte {
  
  	return msg
  }
@@ -637,8 +637,21 @@ index 2231c6f2d37044bd746920932ab82c121212fa4c..cf4d5fcb2e8f422c4114e6c80d95d7ed
 +		t.Fatalf("recompiled forwarding = %v", f.ResolverConfig.Routes["."])
 +	}
 +}
+diff --git a/net/dns/negative_cache_test.go b/net/dns/negative_cache_test.go
+index 8b8d429f3119f8c91de91e1454e90e591f10e6f2..10ed50173dfb33d94454c57c967c5e60f928f5ce 100644
+--- a/net/dns/negative_cache_test.go
++++ b/net/dns/negative_cache_test.go
+@@ -36,7 +36,7 @@ func TestNegativeCacheFlushHook(t *testing.T) {
+ 					bus := eventbustest.NewBus(t)
+ 					dialer := tsdial.NewDialer(netmon.NewStatic())
+ 					dialer.SetBus(bus)
+-					m := NewManager(t.Logf, &fakeOSConfigurator{}, health.NewTracker(bus), dialer, nil, nil, goos, bus)
++					m := NewManager(t.Logf, &fakeOSConfigurator{}, health.NewTracker(bus), dialer, nil, nil, goos, bus, serviceAddr46)
+ 					defer m.Down()
+ 					flushed := 0
+ 					m.SetCacheFlushHook(func() { flushed++ })
 diff --git a/net/dns/openresolv.go b/net/dns/openresolv.go
-index 4239f50e0e8deab9b983993d850dd39bc992029f..6a86bec00daf4a2b354583ba9e934438c4aabee5 100644
+index 7d3e570158f7dab3d20d2fd7096201aa7a8c83b8..60aff036b6da9991a31a425b0d1e2e963ce7d221 100644
 --- a/net/dns/openresolv.go
 +++ b/net/dns/openresolv.go
 @@ -9,12 +9,10 @@
@@ -654,7 +667,7 @@ index 4239f50e0e8deab9b983993d850dd39bc992029f..6a86bec00daf4a2b354583ba9e934438
  	"tailscale.com/types/logger"
  )
  
-@@ -143,26 +141,7 @@ func (m openresolvManager) GetBaseConfig() (OSConfig, error) {
+@@ -162,26 +160,7 @@ func (m openresolvManager) GetBaseConfig() (OSConfig, error) {
  	if err != nil {
  		return OSConfig{}, err
  	}
@@ -683,10 +696,10 @@ index 4239f50e0e8deab9b983993d850dd39bc992029f..6a86bec00daf4a2b354583ba9e934438
  
  func (m openresolvManager) Close() error {
 diff --git a/net/dns/openresolv_test.go b/net/dns/openresolv_test.go
-index f6a03286d67652ece722aa4b7a2da625368168d1..6484759ce008626c95f395efd6003bcb9f5880db 100644
+index aeb17fa9cb5de032d766877426f10b2abb2002e4..cb6033eb4c0395606c5a3c1096e83360bd1f9228 100644
 --- a/net/dns/openresolv_test.go
 +++ b/net/dns/openresolv_test.go
-@@ -142,15 +142,13 @@ func TestOpenresolvGetBaseConfig(t *testing.T) {
+@@ -189,15 +189,13 @@ func TestOpenresolvGetBaseConfig(t *testing.T) {
  			wantArgv: []string{"-i", "-l eth0"},
  		},
  		{
@@ -719,7 +732,7 @@ index 59da3e9875b11836b4af8da596102a00aac69a49..e853270e851fce1a136c4580d44cfd7a
  	// Only works when SupportsSplitDNS=false.
  
 diff --git a/net/dns/resolver/tsdns.go b/net/dns/resolver/tsdns.go
-index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d853c5af5 100644
+index 5a791436d5e529af11a6b2d3ac964ab332bbc1af..b57d37e2a0e1ab229b8f13b8cca35e52113f7577 100644
 --- a/net/dns/resolver/tsdns.go
 +++ b/net/dns/resolver/tsdns.go
 @@ -36,6 +36,7 @@
@@ -730,7 +743,7 @@ index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d
  	"tailscale.com/util/clientmetric"
  	"tailscale.com/util/cloudenv"
  	"tailscale.com/util/dnsname"
-@@ -235,6 +236,7 @@ type Resolver struct {
+@@ -236,6 +237,7 @@ type Resolver struct {
  	dialer             *tsdial.Dialer   // non-nil
  	health             *health.Tracker  // non-nil
  	saveConfigForTests func(cfg Config) // used in tests to capture resolver config
@@ -738,7 +751,7 @@ index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d
  	// forwarder forwards requests to upstream nameservers.
  	forwarder *forwarder
  
-@@ -308,7 +310,7 @@ type ForwardLinkSelector interface {
+@@ -328,7 +330,7 @@ type ForwardLinkSelector interface {
  
  // New returns a new resolver.
  // dialer and health must be non-nil.
@@ -747,7 +760,7 @@ index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d
  	if dialer == nil {
  		panic("nil Dialer")
  	}
-@@ -327,11 +329,22 @@ func New(logf logger.Logf, linkSel ForwardLinkSelector, dialer *tsdial.Dialer, h
+@@ -347,11 +349,22 @@ func New(logf logger.Logf, linkSel ForwardLinkSelector, dialer *tsdial.Dialer, h
  		ipToHost: map[netip.Addr]dnsname.FQDN{},
  		dialer:   dialer,
  		health:   health,
@@ -770,7 +783,7 @@ index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d
  func (r *Resolver) TestOnlySetHook(hook func(Config)) { r.saveConfigForTests = hook }
  
  // ProbeLocks acquires and releases the resolver's internal mutexes.
-@@ -509,13 +522,11 @@ func (r *Resolver) HandlePeerDNSQuery(ctx context.Context, q []byte, from netip.
+@@ -539,13 +552,11 @@ func (r *Resolver) HandlePeerDNSQuery(ctx context.Context, q []byte, from netip.
  		// TODO: more than 1 resolver from /etc/resolv.conf?
  
  		var resolvers []resolverAndDelay
@@ -790,7 +803,7 @@ index 3e22a83c0159f4b177e51aaa7b4244042cc7bf3b..f21e45dd6a01ef70e92ebec132d5160d
  		default:
  			resolvers = []resolverAndDelay{{
 diff --git a/net/dns/resolver/tsdns_test.go b/net/dns/resolver/tsdns_test.go
-index 57157dd139725bff3e53c802469a49c4f00d9de1..5a4630aff6fdc564f1fc0561337553c643fba982 100644
+index 549408ccf15e728b7afbf7e98ad1ce3010fc72b0..702c6414b6761872f0a31586644334c0ecd00a4f 100644
 --- a/net/dns/resolver/tsdns_test.go
 +++ b/net/dns/resolver/tsdns_test.go
 @@ -30,6 +30,7 @@
@@ -801,7 +814,7 @@ index 57157dd139725bff3e53c802469a49c4f00d9de1..5a4630aff6fdc564f1fc0561337553c6
  	"tailscale.com/util/dnsname"
  	"tailscale.com/util/eventbus/eventbustest"
  	"tailscale.com/util/set"
-@@ -362,6 +363,7 @@ func newResolver(t testing.TB) *Resolver {
+@@ -366,6 +367,7 @@ func newResolver(t testing.TB) *Resolver {
  		dialer,
  		health.NewTracker(bus),
  		nil, // no control knobs
@@ -826,18 +839,18 @@ index 52f9d4d11de4e6ab0762348dda2bc1e72e01dd8e..0793c4a0ba71ed8804a9269ea95b9700
  // provided by Tailscale itself such as the MagicDNS proxy.
  //
 diff --git a/tsnet/tsnet.go b/tsnet/tsnet.go
-index 66b6506da7eefd3f52570970cb62d731adf040ce..0708a759156eb0593f5ec1a72e0c16b9d84983ee 100644
+index f0ed92fde5b49d6fa85965aa6abc69c4c4dccdfd..75e55ce2b3d8ef7a8effbb343dae1e7a66272812 100644
 --- a/tsnet/tsnet.go
 +++ b/tsnet/tsnet.go
-@@ -200,6 +200,7 @@
- 	"tailscale.com/net/netmon"
+@@ -211,6 +211,7 @@
+ 	"tailscale.com/net/netx"
  	"tailscale.com/net/proxymux"
  	"tailscale.com/net/socks5"
 +	"tailscale.com/net/tsaddr"
  	"tailscale.com/net/tsdial"
  	"tailscale.com/tailcfg"
  	"tailscale.com/tailcfg/peercap"
-@@ -904,6 +905,8 @@ func (s *Server) start() (reterr error) {
+@@ -935,6 +936,8 @@ func (s *Server) start() (reterr error) {
  		HealthTracker: sys.HealthTracker.Get(),
  		ExtraRootCAs:  sys.ExtraRootCAs,
  		Metrics:       sys.UserMetricsRegistry(),
@@ -968,10 +981,10 @@ index 08efd0349fa7fa2f360267b2f389e5dcb49ab4db..833a3753aac003369619584c00269808
  	_ "tailscale.com/net/tstun"
  	_ "tailscale.com/paths"
 diff --git a/wgengine/userspace.go b/wgengine/userspace.go
-index 85ee9e6789d523af2941f2596fdea24fb592f1eb..cca9f8c7011612e977780b15a1070dba91600030 100644
+index 392c0a477296b082db1dabb23f9172ffe0df0d18..74f578501c1b3f2d703738bb64f9b9808bcceb82 100644
 --- a/wgengine/userspace.go
 +++ b/wgengine/userspace.go
-@@ -220,6 +220,10 @@ type Config struct {
+@@ -221,6 +221,10 @@ type Config struct {
  	// through to magicsock.
  	DERPAppName string
  
@@ -982,7 +995,7 @@ index 85ee9e6789d523af2941f2596fdea24fb592f1eb..cca9f8c7011612e977780b15a1070dba
  	// ControlKnobs is the set of control plane-provied knobs
  	// to use.
  	// If nil, defaults are used.
-@@ -416,7 +420,7 @@ func NewUserspaceEngine(logf logger.Logf, conf Config) (_ Engine, reterr error)
+@@ -417,7 +421,7 @@ func NewUserspaceEngine(logf logger.Logf, conf Config) (_ Engine, reterr error)
  	conf.Dialer.SetTUNName(tunName)
  	conf.Dialer.SetNetMon(e.netMon)
  	conf.Dialer.SetBus(e.eventBus)

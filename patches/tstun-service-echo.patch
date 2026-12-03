@@ -17,10 +17,10 @@ Signed-off-by: Brody Franks <brody@franks.id.au>
  2 files changed, 49 insertions(+), 23 deletions(-)
 
 diff --git a/net/tstun/wrap.go b/net/tstun/wrap.go
-index a29b02c07140a9df5521a1eeda6fe36ea35ba0a0..ecd794414c872089d82218c508e0ff31ee6a899c 100644
+index 2be51f756a55275ef5107d1dee16d6ef917681ad..cb188869f2b57dc0467df37b8ffedae1868f49db 100644
 --- a/net/tstun/wrap.go
 +++ b/net/tstun/wrap.go
-@@ -744,30 +744,7 @@ func (t *Wrapper) SetPeerRoutes(native4, native6 netip.Addr, routes *bart.Table[
+@@ -738,30 +738,7 @@ func (t *Wrapper) SetPeerRoutes(native4, native6 netip.Addr, routes *bart.Table[
  	}
  }
  
@@ -52,20 +52,20 @@ index a29b02c07140a9df5521a1eeda6fe36ea35ba0a0..ecd794414c872089d82218c508e0ff31
  	// itself.
  	if p.IPProto == ipproto.TSMP {
 diff --git a/net/tstun/wrap_test.go b/net/tstun/wrap_test.go
-index 2b92b5a37562cad1f86fd8a479505059a2f63703..be15cbf436bcb12bf65c5638315c78c38c2bdcf9 100644
+index 5270386c9eb5b3cf58987650a88828ad94ff1a98..69d198f1bba8446caa77b428bd43925190609079 100644
 --- a/net/tstun/wrap_test.go
 +++ b/net/tstun/wrap_test.go
-@@ -34,6 +34,7 @@
+@@ -36,6 +36,7 @@
  	"tailscale.com/net/packet"
  	"tailscale.com/net/packet/checksum"
  	"tailscale.com/net/routemanager"
 +	"tailscale.com/net/tsaddr"
  	"tailscale.com/tstest"
- 	"tailscale.com/tstime/mono"
  	"tailscale.com/types/ipproto"
-@@ -1375,3 +1376,51 @@ func TestStackGSOToTunGSO(t *testing.T) {
- 		})
- 	}
+ 	"tailscale.com/types/key"
+@@ -1620,3 +1621,51 @@ func TestCloseIdempotent(t *testing.T) {
+ 	wg.Wait()
+ 	w.Close() // and once more, serially
  }
 +
 +type writeCountingTUN struct {

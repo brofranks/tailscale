@@ -11,15 +11,15 @@ wildcard and specific binds, and skip unbound families.
 Change-Id: I7515899c9d1c9fa5fca6beb7c7c9ccd9bf878e39
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
- wgengine/magicsock/magicsock.go      |  70 +++++++++------
- wgengine/magicsock/magicsock_test.go | 123 +++++++++++++++++++++++++++
+ wgengine/magicsock/magicsock.go      |  70 +++++++++++++-------
+ wgengine/magicsock/magicsock_test.go | 123 +++++++++++++++++++++++++++++++++++
  2 files changed, 169 insertions(+), 24 deletions(-)
 
 diff --git a/wgengine/magicsock/magicsock.go b/wgengine/magicsock/magicsock.go
-index d68f60d938e5ba98e9524e6b4cd8ab1b3feca668..009c499469703bf0dd8a178094d290fb96ec7059 100644
+index edda0be72be2687e2f2130a2f46d70f23bc4c492..b2744e46299d7bedf39abda3f4fcc9a26e4d0478 100644
 --- a/wgengine/magicsock/magicsock.go
 +++ b/wgengine/magicsock/magicsock.go
-@@ -1308,10 +1308,6 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
+@@ -1329,10 +1329,6 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
  	var already map[netip.AddrPort]tailcfg.EndpointType // endpoint -> how it was found
  	var eps []tailcfg.Endpoint                          // unique endpoints
  
@@ -30,7 +30,7 @@ index d68f60d938e5ba98e9524e6b4cd8ab1b3feca668..009c499469703bf0dd8a178094d290fb
  	addAddr := func(ipp netip.AddrPort, et tailcfg.EndpointType) {
  		if !ipp.IsValid() || (debugOmitLocalAddresses() && et == tailcfg.EndpointLocal) {
  			return
-@@ -1403,26 +1399,12 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
+@@ -1424,26 +1420,12 @@ func (c *Conn) determineEndpoints(ctx context.Context) ([]tailcfg.Endpoint, erro
  		addAddr(ep, tailcfg.EndpointExplicitConf)
  	}
  
@@ -63,7 +63,7 @@ index d68f60d938e5ba98e9524e6b4cd8ab1b3feca668..009c499469703bf0dd8a178094d290fb
  	}
  
  	// Note: the endpoints are intentionally returned in priority order,
-@@ -1473,6 +1455,46 @@ func endpointSetsEqual(x, y []tailcfg.Endpoint) bool {
+@@ -1494,6 +1476,46 @@ func endpointSetsEqual(x, y []tailcfg.Endpoint) bool {
  	return true
  }
  
@@ -111,7 +111,7 @@ index d68f60d938e5ba98e9524e6b4cd8ab1b3feca668..009c499469703bf0dd8a178094d290fb
  func (c *Conn) LocalPort() uint16 {
  	if runtime.GOOS == "js" {
 diff --git a/wgengine/magicsock/magicsock_test.go b/wgengine/magicsock/magicsock_test.go
-index 2275d2bc240df86dec1bb93c4804fcbc5b616bf4..8f3cedc339224fd499d5d6e8e34f57fa4e1bd796 100644
+index 877382ff43d4124d5bb2c574d0fb05a38ff93f60..3266619deb77360cafcdf19992a0cc5cb5091a4d 100644
 --- a/wgengine/magicsock/magicsock_test.go
 +++ b/wgengine/magicsock/magicsock_test.go
 @@ -71,8 +71,10 @@
@@ -138,7 +138,7 @@ index 2275d2bc240df86dec1bb93c4804fcbc5b616bf4..8f3cedc339224fd499d5d6e8e34f57fa
  		{Src: addrPort("1.0.0.1:0"), Dst: addrPort("127.3.3.40:1")},
  	}
  
-@@ -5011,3 +5015,122 @@ func TestUnambiguousNodeKeyOfPingLocked(t *testing.T) {
+@@ -5389,3 +5393,122 @@ func TestUnambiguousNodeKeyOfPingLocked(t *testing.T) {
  		}
  	})
  }
@@ -178,8 +178,8 @@ index 2275d2bc240df86dec1bb93c4804fcbc5b616bf4..8f3cedc339224fd499d5d6e8e34f57fa
 +			logf:      t.Logf,
 +			cloudInfo: new(cloudinfo.CloudInfo),
 +		}
-+		c.pconn4.pconn = localEndpointTestSocket{addr: "0.0.0.0:40101"}
-+		c.pconn6.pconn = localEndpointTestSocket{addr: "[::]:40202"}
++		c.pconn4.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: "0.0.0.0:40101"}}, 1, "udp4", nil)
++		c.pconn6.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: "[::]:40202"}}, 1, "udp6", nil)
 +		got, err := c.determineEndpoints(t.Context())
 +		if err != nil {
 +			t.Fatal(err)
@@ -220,8 +220,8 @@ index 2275d2bc240df86dec1bb93c4804fcbc5b616bf4..8f3cedc339224fd499d5d6e8e34f57fa
 +				ifs = []netmon.Interface{lan, lo}
 +			}
 +			var c Conn
-+			c.pconn4.pconn = localEndpointTestSocket{addr: tc.v4}
-+			c.pconn6.pconn = localEndpointTestSocket{addr: tc.v6}
++			c.pconn4.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: tc.v4}}, 1, "udp4", nil)
++			c.pconn6.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: tc.v6}}, 1, "udp6", nil)
 +			got, err := c.localEndpoints(tc.haveOther)
 +			if err != nil {
 +				t.Fatal(err)
@@ -251,8 +251,8 @@ index 2275d2bc240df86dec1bb93c4804fcbc5b616bf4..8f3cedc339224fd499d5d6e8e34f57fa
 +		cloudInfo:       new(cloudinfo.CloudInfo),
 +		staticEndpoints: views.SliceOf(eps("192.0.2.100:40404")),
 +	}
-+	c.pconn4.pconn = localEndpointTestSocket{addr: "0.0.0.0:40101"}
-+	c.pconn6.pconn = localEndpointTestSocket{addr: "[::]:40202"}
++	c.pconn4.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: "0.0.0.0:40101"}}, 1, "udp4", nil)
++	c.pconn6.setConnLocked([]nettype.PacketConn{localEndpointTestSocket{addr: "[::]:40202"}}, 1, "udp6", nil)
 +	got, err := c.determineEndpoints(t.Context())
 +	if !errors.Is(err, lookupErr) {
 +		t.Errorf("determineEndpoints error = %v, want %v", err, lookupErr)
