@@ -15,13 +15,13 @@ per discoPingInterval.
 Change-Id: I4d0b01d88da1dd7e6b6f44d34f16e9579238999c
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
- wgengine/magicsock/endpoint.go       |  15 +++-
- wgengine/magicsock/endpoint_test.go  | 116 +++++++++++++++++++++++++++
- wgengine/magicsock/magicsock_test.go |  32 +++++++-
- 3 files changed, 158 insertions(+), 5 deletions(-)
+ wgengine/magicsock/endpoint.go       |  15 +++--
+ wgengine/magicsock/endpoint_test.go  | 117 +++++++++++++++++++++++++++++++++++
+ wgengine/magicsock/magicsock_test.go |  32 +++++++++-
+ 3 files changed, 159 insertions(+), 5 deletions(-)
 
 diff --git a/wgengine/magicsock/endpoint.go b/wgengine/magicsock/endpoint.go
-index f4304fe586f9429c7b7c77ad27d2466f5d1f5096..fc9885292c21e317debaf1d670f4c639ee413b60 100644
+index 23fdc9782b29023590bee59492a932429f6b7e92..fd644484f0627eac8fe089a544d8ff3e3858fdc6 100644
 --- a/wgengine/magicsock/endpoint.go
 +++ b/wgengine/magicsock/endpoint.go
 @@ -86,6 +86,7 @@ type endpoint struct {
@@ -32,7 +32,7 @@ index f4304fe586f9429c7b7c77ad27d2466f5d1f5096..fc9885292c21e317debaf1d670f4c639
  	lastUDPRelayPathDiscovery mono.Time      // last time we ran UDP relay path discovery
  	derpAddr                  netip.AddrPort // fallback/bootstrap path, if non-zero (non-zero for well-behaved clients)
  
-@@ -1448,12 +1449,17 @@ func (de *endpoint) sendDiscoPingsLocked(now mono.Time, sendCallMeMaybe bool) {
+@@ -1453,12 +1454,17 @@ func (de *endpoint) sendDiscoPingsLocked(now mono.Time, sendCallMeMaybe bool) {
  		de.startDiscoPingLocked(epAddr{ap: ep}, now, pingDiscovery, 0, nil)
  	}
  	derpAddr := de.derpAddr
@@ -54,7 +54,7 @@ index f4304fe586f9429c7b7c77ad27d2466f5d1f5096..fc9885292c21e317debaf1d670f4c639
  		go de.c.enqueueCallMeMaybe(derpAddr, de)
  	}
  }
-@@ -2294,6 +2300,7 @@ func (de *endpoint) resetLocked() {
+@@ -2322,6 +2328,7 @@ func (de *endpoint) resetLocked() {
  func (de *endpoint) invalidateDiscoPathLocked() {
  	de.lastSendExt = 0
  	de.lastFullPing = 0
@@ -63,7 +63,7 @@ index f4304fe586f9429c7b7c77ad27d2466f5d1f5096..fc9885292c21e317debaf1d670f4c639
  	for _, es := range de.endpointState {
  		es.lastPing = 0
 diff --git a/wgengine/magicsock/endpoint_test.go b/wgengine/magicsock/endpoint_test.go
-index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e544fe35b 100644
+index ce9b832693c91a808f4e25d7ea0b5b75e8e622d6..ed6254a7e53b9968ecf5032f23354ab5e2e34eb1 100644
 --- a/wgengine/magicsock/endpoint_test.go
 +++ b/wgengine/magicsock/endpoint_test.go
 @@ -6,6 +6,7 @@
@@ -74,7 +74,15 @@ index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e
  	"testing"
  	"testing/synctest"
  	"time"
-@@ -597,6 +598,117 @@ func Test_endpoint_sendDiscoPingsLocked_neverDirectUDP(t *testing.T) {
+@@ -17,6 +18,7 @@
+ 	"tailscale.com/tailcfg"
+ 	"tailscale.com/tstime/mono"
+ 	"tailscale.com/types/key"
++	"tailscale.com/types/nettype"
+ 	"tailscale.com/util/ringlog"
+ )
+ 
+@@ -597,6 +599,117 @@ func Test_endpoint_sendDiscoPingsLocked_neverDirectUDP(t *testing.T) {
  	}
  }
  
@@ -100,7 +108,7 @@ index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e
 +			},
 +		}
 +		c.discoAtomic.Set(key.NewDisco())
-+		c.pconn4.setConnLocked(&scriptedPacketConn{}, "udp4", nil)
++		c.pconn4.setConnLocked([]nettype.PacketConn{&scriptedPacketConn{}}, 1, "udp4", nil)
 +		peerDisco := key.NewDisco()
 +		de := &endpoint{
 +			c:             c,
@@ -192,7 +200,7 @@ index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e
  func Test_endpoint_updateFromNodeAfterDiscoKeyChange(t *testing.T) {
  	relayAddr := epAddr{ap: netip.MustParseAddrPort("192.0.2.2:77")}
  	relayAddr.vni.Set(1)
-@@ -1240,6 +1352,7 @@ func TestChangedActiveDiscoLocked(t *testing.T) {
+@@ -1321,6 +1434,7 @@ func TestChangedActiveDiscoLocked(t *testing.T) {
  		de := &endpoint{}
  		de.lastSendExt = mono.Now()
  		de.lastFullPing = mono.Now()
@@ -200,7 +208,7 @@ index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e
  		de.lastUDPRelayPathDiscovery = mono.Now()
  		de.isWireguardOnly = true // avoid sentPing iteration, which requires de.c
  		de.mu.Lock()
-@@ -1251,6 +1364,9 @@ func TestChangedActiveDiscoLocked(t *testing.T) {
+@@ -1332,6 +1446,9 @@ func TestChangedActiveDiscoLocked(t *testing.T) {
  		if de.lastFullPing != 0 {
  			t.Error("lastFullPing not reset to zero")
  		}
@@ -211,7 +219,7 @@ index 10c3c10d4b4aadd3ca2a767c0bb9353363ba9136..6fcabd357a75bb157591a51a6dd0f97e
  			t.Error("lastUDPRelayPathDiscovery not reset to zero")
  		}
 diff --git a/wgengine/magicsock/magicsock_test.go b/wgengine/magicsock/magicsock_test.go
-index f6e1f9981f1e56e805946a4e9820914dac6029fe..2275d2bc240df86dec1bb93c4804fcbc5b616bf4 100644
+index 8fdbefddc9788ee0cbb84154ab550a5b757ba0fc..877382ff43d4124d5bb2c574d0fb05a38ff93f60 100644
 --- a/wgengine/magicsock/magicsock_test.go
 +++ b/wgengine/magicsock/magicsock_test.go
 @@ -1136,6 +1136,36 @@ func newPinger(t *testing.T, logf logger.Logf, src, dst *magicStack) (cleanup fu

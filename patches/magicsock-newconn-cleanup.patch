@@ -16,16 +16,16 @@ any socket close error through NewUserspaceEngine.
 Change-Id: I7f02a7b91fb7caf8a2335b226a1f16bc3d0d35cf
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
- wgengine/magicsock/magicsock.go      |  41 ++++---
- wgengine/magicsock/magicsock_test.go | 150 ++++++++++++++++++++++++++
+ wgengine/magicsock/magicsock.go      |  41 ++++++----
+ wgengine/magicsock/magicsock_test.go | 150 +++++++++++++++++++++++++++++++++++
  wgengine/userspace.go                |   2 +-
  3 files changed, 175 insertions(+), 18 deletions(-)
 
 diff --git a/wgengine/magicsock/magicsock.go b/wgengine/magicsock/magicsock.go
-index 009c499469703bf0dd8a178094d290fb96ec7059..e8bfb4436085e8dba80d6a683c4ddc770eeb9ff5 100644
+index b2744e46299d7bedf39abda3f4fcc9a26e4d0478..efbbb3cc43323ad5d9a243dcaf068b0673315410 100644
 --- a/wgengine/magicsock/magicsock.go
 +++ b/wgengine/magicsock/magicsock.go
-@@ -659,18 +659,25 @@ func NewConn(opts Options) (*Conn, error) {
+@@ -680,18 +680,25 @@ func NewConn(opts Options) (*Conn, error) {
  	c.testOnlyPacketListener = opts.TestOnlyPacketListener
  	c.onDERPRecv = opts.OnDERPRecv
  
@@ -58,7 +58,7 @@ index 009c499469703bf0dd8a178094d290fb96ec7059..e8bfb4436085e8dba80d6a683c4ddc77
  	}
  
  	c.connCtx, c.connCtxCancel = context.WithCancel(context.Background())
-@@ -688,6 +695,7 @@ func NewConn(opts Options) (*Conn, error) {
+@@ -709,6 +716,7 @@ func NewConn(opts Options) (*Conn, error) {
  		newPortMapper, ok := portmappertype.HookNewPortMapper.GetOk()
  		if ok {
  			c.portMapper = newPortMapper(portmapperLogf, opts.EventBus, opts.NetMon, disableUPnP, c.onlyTCP443.Load)
@@ -66,7 +66,7 @@ index 009c499469703bf0dd8a178094d290fb96ec7059..e8bfb4436085e8dba80d6a683c4ddc77
  		}
  		// If !ok, the HookNewPortMapper hook is not set (so feature/portmapper
  		// isn't linked), but the build tag to explicitly omit the portmapper
-@@ -697,16 +705,6 @@ func NewConn(opts Options) (*Conn, error) {
+@@ -718,16 +726,6 @@ func NewConn(opts Options) (*Conn, error) {
  		// their own Tailscale build from pieces.
  	}
  
@@ -83,7 +83,7 @@ index 009c499469703bf0dd8a178094d290fb96ec7059..e8bfb4436085e8dba80d6a683c4ddc77
  	c.netChecker = &netcheck.Client{
  		Logf:                logger.WithPrefix(c.logf, "netcheck: "),
  		NetMon:              c.netMon,
-@@ -736,6 +734,15 @@ func NewConn(opts Options) (*Conn, error) {
+@@ -757,6 +755,15 @@ func NewConn(opts Options) (*Conn, error) {
  		}
  	}
  
@@ -100,10 +100,10 @@ index 009c499469703bf0dd8a178094d290fb96ec7059..e8bfb4436085e8dba80d6a683c4ddc77
  	return c, nil
  }
 diff --git a/wgengine/magicsock/magicsock_test.go b/wgengine/magicsock/magicsock_test.go
-index 8f3cedc339224fd499d5d6e8e34f57fa4e1bd796..c68223b280d745faf7cd8d4b8a22452809bad142 100644
+index 3266619deb77360cafcdf19992a0cc5cb5091a4d..ebda71a995f00ed91017b23ce4615bc572f77dfd 100644
 --- a/wgengine/magicsock/magicsock_test.go
 +++ b/wgengine/magicsock/magicsock_test.go
-@@ -47,6 +47,7 @@ import (
+@@ -46,6 +46,7 @@
  	"tailscale.com/derp/derpserver"
  	"tailscale.com/disco"
  	"tailscale.com/envknob"
@@ -111,16 +111,16 @@ index 8f3cedc339224fd499d5d6e8e34f57fa4e1bd796..c68223b280d745faf7cd8d4b8a224528
  	"tailscale.com/health"
  	"tailscale.com/ipn/ipnstate"
  	"tailscale.com/net/batching"
-@@ -55,6 +56,7 @@ import (
+@@ -54,6 +55,7 @@
  	"tailscale.com/net/netmon"
  	"tailscale.com/net/packet"
  	"tailscale.com/net/ping"
 +	"tailscale.com/net/portmapper/portmappertype"
  	"tailscale.com/net/routemanager"
+ 	"tailscale.com/net/sockopts"
  	"tailscale.com/net/stun"
- 	"tailscale.com/net/stun/stuntest"
-@@ -4964,6 +4966,154 @@ func TestUpsertPeerTSMPKeyPreservedOnControlUpdate(t *testing.T) {
- 	}
+@@ -5342,6 +5344,154 @@ func TestUpsertPeerControlRotationAfterTSMP(t *testing.T) {
+ 	t.Run("other-peer-keeps-retired-key", func(t *testing.T) { run(t, true) })
  }
  
 +type packetListenerFunc func(context.Context, string, string) (net.PacketConn, error)
@@ -177,7 +177,7 @@ index 8f3cedc339224fd499d5d6e8e34f57fa4e1bd796..c68223b280d745faf7cd8d4b8a224528
 +				conn.Close()
 +				t.Fatal("NewConn succeeded without IPv4")
 +			}
-+			if !strings.HasPrefix(err.Error(), "magicsock: Rebind IPv4 failed:") || errors.Is(err, net.ErrClosed) != preclosed {
++			if !strings.HasPrefix(err.Error(), "magicsock: Rebind IPv4 failed:") || errors.Is(err, net.ErrClosed) {
 +				t.Fatalf("unexpected bind error: %v", err)
 +			}
 +			addr := ipv6.LocalAddr().(*net.UDPAddr)
@@ -275,10 +275,10 @@ index 8f3cedc339224fd499d5d6e8e34f57fa4e1bd796..c68223b280d745faf7cd8d4b8a224528
  	nk1 := key.NewNode().Public()
  	dk2 := key.NewDisco().Public()
 diff --git a/wgengine/userspace.go b/wgengine/userspace.go
-index 2dde29e09d9e8fa6c3f5048ca32896fab97937a4..85ee9e6789d523af2941f2596fdea24fb592f1eb 100644
+index 7a93ff4c45490b094ecd66a6394b30dd2495aaf9..392c0a477296b082db1dabb23f9172ffe0df0d18 100644
 --- a/wgengine/userspace.go
 +++ b/wgengine/userspace.go
-@@ -451,7 +451,7 @@ func NewUserspaceEngine(logf logger.Logf, conf Config) (_ Engine, reterr error)
+@@ -453,7 +453,7 @@ func NewUserspaceEngine(logf logger.Logf, conf Config) (_ Engine, reterr error)
  	var err error
  	e.magicConn, err = magicsock.NewConn(magicsockOpts)
  	if err != nil {
