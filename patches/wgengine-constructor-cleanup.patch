@@ -1021,10 +1021,10 @@ index cc45fd404b4f3f82b6c3b17f5a07572c3880e436..2dde29e09d9e8fa6c3f5048ca32896fa
  
  // ipInPrefixes reports whether ip is in any of pp.
 diff --git a/wgengine/userspace_test.go b/wgengine/userspace_test.go
-index 0aff1b401c5c41049e63405966ae3b66e2c36369..41b92f8385fe7ae1f9294a8d00c2561efd10cc64 100644
+index 7dba7513cd017f58f057430fe7799c0965f90447..f58e3130b06a7f6de1edb6f1d8cb8812895d078d 100644
 --- a/wgengine/userspace_test.go
 +++ b/wgengine/userspace_test.go
-@@ -15,16 +15,20 @@ import (
+@@ -15,15 +15,19 @@ import (
  	"runtime"
  	"slices"
  	"sync"
@@ -1032,7 +1032,6 @@ index 0aff1b401c5c41049e63405966ae3b66e2c36369..41b92f8385fe7ae1f9294a8d00c2561e
  	"testing"
  	"time"
  
- 	"github.com/tailscale/wireguard-go/device"
 +	"github.com/tailscale/wireguard-go/tun"
 +	"github.com/tailscale/wireguard-go/tun/tuntest"
  	"go4.org/mem"
@@ -1045,7 +1044,7 @@ index 0aff1b401c5c41049e63405966ae3b66e2c36369..41b92f8385fe7ae1f9294a8d00c2561e
  	"tailscale.com/health"
  	"tailscale.com/net/dns"
  	"tailscale.com/net/dns/resolver"
-@@ -133,6 +137,138 @@ func (failingRouter) Up() error                  { return nil }
+@@ -100,6 +104,138 @@ func (failingRouter) Up() error                  { return nil }
  func (r failingRouter) Set(*router.Config) error { return r.err }
  func (failingRouter) Close() error               { return nil }
  

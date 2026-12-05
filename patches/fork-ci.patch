@@ -15,14 +15,31 @@ Mount gomodfs only on the upstream runner that can reach its store.
 The Slack notification needs Tailscale's webhook, so it runs only in
 tailscale/tailscale.
 
+Allow 18 minutes per package on the first public Windows shard. Its
+serial service tests can exhaust the default ten-minute package timeout.
+Run checklocks on generated source to check annotated mutex ownership.
+
 Change-Id: Ic61b040e62283683acc668cea5f6044af273ea81
 Signed-off-by: Brody Franks <brody@franks.id.au>
 ---
- .github/workflows/natlab-basic.yml | 1 +
- .github/workflows/test.yml         | 6 ++++--
- .github/workflows/vet.yml          | 4 +---
- 3 files changed, 6 insertions(+), 5 deletions(-)
+ .github/workflows/checklocks.yml   |  1 +
+ .github/workflows/natlab-basic.yml |  1 +
+ .github/workflows/test.yml         | 10 +++++++---
+ .github/workflows/vet.yml          |  4 +---
+ 4 files changed, 10 insertions(+), 6 deletions(-)
 
+diff --git a/.github/workflows/checklocks.yml b/.github/workflows/checklocks.yml
+index 5768cf05af634c24f043c7fdf369c756bda83ff1..542663b6432b2ec47c41c13d47eb4af12267b6c6 100644
+--- a/.github/workflows/checklocks.yml
++++ b/.github/workflows/checklocks.yml
+@@ -4,6 +4,7 @@ on:
+   push:
+     branches:
+       - main
++      - "source/*"
+   pull_request:
+     paths:
+       - '**/*.go'
 diff --git a/.github/workflows/natlab-basic.yml b/.github/workflows/natlab-basic.yml
 index e53906b717ea742ea3095b9e8e126a8cc386d1bc..9ed84f11b65c47d002856bd2962cc28f84b7d2d3 100644
 --- a/.github/workflows/natlab-basic.yml
@@ -36,7 +53,7 @@ index e53906b717ea742ea3095b9e8e126a8cc386d1bc..9ed84f11b65c47d002856bd2962cc28f
      # all PRs on all branches
    merge_group:
 diff --git a/.github/workflows/test.yml b/.github/workflows/test.yml
-index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..ef0c59d1d847f08d31e99522b81de98d9f6edd8f 100644
+index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..810717c649e1167244166fd98ee5d44247c317b4 100644
 --- a/.github/workflows/test.yml
 +++ b/.github/workflows/test.yml
 @@ -14,6 +14,7 @@ on:
@@ -64,7 +81,18 @@ index 10821a8b44dc4c8bbc3b9f8c5f1bb75a6807856f..ef0c59d1d847f08d31e99522b81de98d
        id: gomodfs
        uses: ./src/.github/actions/gomodfs-mount
        with:
-@@ -864,7 +866,7 @@ jobs:
+@@ -256,7 +258,9 @@ jobs:
+       if: matrix.key != 'win-bench' # skip on bench builder
+       working-directory: src
+       # -count=1: a cached pass is never retried, so flakes can't be reported.
+-      run: ./tool/go run ./cmd/testwrapper sharded:${{ matrix.shard }} -count=1
++      run: >-
++        ./tool/go run ./cmd/testwrapper sharded:${{ matrix.shard }} -count=1
++        ${{ github.repository != 'tailscale/tailscale' && matrix.shard == '1/2' && '-timeout=18m' || '' }}
+       env:
+         NOPWSHDEBUG: "true" # to quiet tool/gocross/gocross-wrapper.ps1 in CI
+         TS_TESTWRAPPER_RESULTS_SUMMARY: "1"
+@@ -864,7 +868,7 @@ jobs:
        # all jobs succeeded. A skipped job results in the list staying expanded.
        # By having the job always run, but skipping its only step as needed, we
        # let the CI output collapse nicely in PRs.
